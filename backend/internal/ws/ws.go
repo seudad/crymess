@@ -1,0 +1,166 @@
+package ws
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/gorilla/websocket"
+)
+
+type Hub struct {
+	mu    sync.RWMutex
+	conns map[uint64]map[*websocket.Conn]struct{}
+}
+
+func NewHub() *Hub {
+	return &Hub{
+		conns: make(map[uint64]map[*websocket.Conn]struct{}),
+	}
+}
+
+var upgrader = websocket.Upgrader{
+	CheckOrigin: func(r *http.Request) bool { return true },
+}
+
+type WSEvent struct {
+	Type string          `json:"type"`
+	Data json.RawMessage `json:"data"`
+}
+
+type NewMessageData struct {
+	ID         int64     `json:"id"`
+	DialogID   int64     `json:"dialog_id"`
+	SenderID   int64     `json:"sender_id"`
+	Ciphertext string    `json:"ciphertext"`
+	Nonce      string    `json:"nonce"`
+	SentAt     time.Time `json:"sent_at"`
+}
+
+type TypingData struct {
+	DialogID int64  `json:"dialog_id"`
+	UserID   int64  `json:"user_id"`
+	Username string `json:"username"`
+}
+
+func NewMessageEvent(id, dialogID, senderID int64, ciphertext, nonce string, sentAt time.Time) []byte {
+	data, _ := json.Marshal(NewMessageData{
+		ID:         id,
+		DialogID:   dialogID,
+		SenderID:   senderID,
+		Ciphertext: ciphertext,
+		Nonce:      nonce,
+		SentAt:     sentAt,
+	})
+	evt, _ := json.Marshal(WSEvent{Type: "message_new", Data: data})
+	return evt
+}
+
+func NewTypingEvent(dialogID, userID int64, username string) []byte {
+	data, _ := json.Marshal(TypingData{
+		DialogID: dialogID,
+		UserID:   userID,
+		Username: username,
+	})
+	evt, _ := json.Marshal(WSEvent{Type: "typing", Data: data})
+	return evt
+}
+
+func (h *Hub) HandleWS(c *gin.Context) {
+	val, ok := c.Get("user_id")
+	if !ok {
+		c.AbortWithStatus(http.StatusUnauthorized)
+		return
+	}
+	userID, ok := val.(int64)
+	if !ok {
+		c.AbortWithStatus(http.StatusUnauthorized)
+		return
+	}
+	username, _ := c.Get("username")
+	uname, _ := username.(string)
+
+	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	if err != nil {
+		log.Printf("ws upgrade failed: %v", err)
+		return
+	}
+
+	h.addConn(uint64(userID), conn)
+	defer func() {
+		h.removeConn(uint64(userID), conn)
+		conn.Close()
+	}()
+
+	for {
+		_, raw, err := conn.ReadMessage()
+		if err != nil {
+			break
+		}
+
+		var evt WSEvent
+		if err := json.Unmarshal(raw, &evt); err != nil {
+			continue
+		}
+
+		switch evt.Type {
+		case "typing":
+			var td struct {
+				DialogID int64   `json:"dialog_id"`
+				UserIDs  []int64 `json:"user_ids"`
+			}
+			if err := json.Unmarshal(evt.Data, &td); err != nil {
+				continue
+			}
+			payload := NewTypingEvent(td.DialogID, userID, uname)
+			uids := make([]uint64, 0, len(td.UserIDs))
+			for _, id := range td.UserIDs {
+				if id != userID {
+					uids = append(uids, uint64(id))
+				}
+			}
+			h.BroadcastNewMessage(uids, payload)
+
+		case "ping":
+			resp, _ := json.Marshal(WSEvent{Type: "pong"})
+			_ = conn.WriteMessage(websocket.TextMessage, resp)
+		}
+	}
+}
+
+func (h *Hub) BroadcastNewMessage(userIDs []uint64, payload []byte) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	for _, uid := range userIDs {
+		conns := h.conns[uid]
+		for conn := range conns {
+			if err := conn.WriteMessage(websocket.TextMessage, payload); err != nil {
+				log.Printf("ws write error: %v", err)
+			}
+		}
+	}
+}
+
+func (h *Hub) addConn(userID uint64, conn *websocket.Conn) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.conns[userID] == nil {
+		h.conns[userID] = make(map[*websocket.Conn]struct{})
+	}
+	h.conns[userID][conn] = struct{}{}
+}
+
+func (h *Hub) removeConn(userID uint64, conn *websocket.Conn) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if conns := h.conns[userID]; conns != nil {
+		delete(conns, conn)
+		if len(conns) == 0 {
+			delete(h.conns, userID)
+		}
+	}
+}
