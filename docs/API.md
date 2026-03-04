@@ -149,6 +149,29 @@ Content-Type: application/json
 }
 ```
 
+### Upload Avatar
+
+```http
+POST /api/v1/me/avatar
+Authorization: Bearer <access_token>
+Content-Type: multipart/form-data
+
+avatar: <file>
+```
+
+**Response (200)**:
+```json
+{
+  "avatar_url": "/uploads/avatars/avatar_1_abc123.jpg"
+}
+```
+
+**Error Responses**:
+| Code | Error | Description |
+|------|-------|-------------|
+| 400 | `no_file` | Файл не загружен |
+| 400 | `file_too_large` | Файл больше 5 МБ |
+
 ---
 
 ## Users
@@ -332,9 +355,19 @@ Content-Type: application/json
 
 {
   "ciphertext": "base64_encrypted_text",
-  "nonce": "base64_nonce"
+  "nonce": "base64_nonce",
+  "message_type": "text",
+  "file_id": null
 }
 ```
+
+**Parameters**:
+| Field | Type | Description |
+|-------|------|-------------|
+| `ciphertext` | string | Зашифрованный текст или имя файла |
+| `nonce` | string | Nonce для расшифровки |
+| `message_type` | string | `text`, `image`, `video`, `audio`, `file` |
+| `file_id` | int64? | ID загруженного файла (для медиа) |
 
 **Response (201)**:
 ```json
@@ -344,11 +377,72 @@ Content-Type: application/json
   "sender_id": 1,
   "ciphertext": "...",
   "nonce": "...",
+  "message_type": "text",
+  "sent_at": "2026-03-02T12:01:00Z"
+}
+```
+
+Для медиа-сообщений добавляется объект `file`:
+```json
+{
+  "id": 43,
+  "dialog_id": 1,
+  "sender_id": 1,
+  "ciphertext": "photo.jpg",
+  "nonce": "",
+  "message_type": "image",
+  "file_id": 5,
+  "file": {
+    "id": 5,
+    "filename": "1_abc123.jpg",
+    "original_name": "photo.jpg",
+    "mime_type": "image/jpeg",
+    "size": 102400,
+    "url": "/uploads/images/1_abc123.jpg"
+  },
   "sent_at": "2026-03-02T12:01:00Z"
 }
 ```
 
 После сохранения сервер отправляет `message_new` событие по WebSocket всем участникам диалога.
+
+---
+
+## Files
+
+### Upload File
+
+```http
+POST /api/v1/files/upload
+Authorization: Bearer <access_token>
+Content-Type: multipart/form-data
+
+file: <file>
+```
+
+**Response (201)**:
+```json
+{
+  "id": 5,
+  "filename": "1_abc123.jpg",
+  "original_name": "photo.jpg",
+  "mime_type": "image/jpeg",
+  "size": 102400,
+  "url": "/uploads/images/1_abc123.jpg"
+}
+```
+
+**Error Responses**:
+| Code | Error | Description |
+|------|-------|-------------|
+| 400 | `no_file` | Файл не загружен |
+| 400 | `file_too_large` | Файл больше 50 МБ |
+
+Файлы автоматически сортируются по типу:
+- `images/` — изображения (image/*)
+- `videos/` — видео (video/*)
+- `audio/` — аудио (audio/*)
+- `files/` — остальные файлы
 
 ---
 

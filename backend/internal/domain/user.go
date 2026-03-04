@@ -71,6 +71,12 @@ func (r *UserRepository) UpdateProfile(ctx context.Context, id int64, displayNam
 	return err
 }
 
+func (r *UserRepository) UpdateAvatar(ctx context.Context, id int64, avatarURL string) error {
+	const q = `UPDATE users SET avatar_url = $2, updated_at = NOW() WHERE id = $1`
+	_, err := r.db.Exec(ctx, q, id, avatarURL)
+	return err
+}
+
 func (r *UserRepository) SearchByUsername(ctx context.Context, prefix string, limit int) ([]User, error) {
 	const q = `
 SELECT id, username, password_hash, display_name, avatar_url, created_at, updated_at

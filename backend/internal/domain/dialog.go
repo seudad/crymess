@@ -22,11 +22,12 @@ type DialogWithMeta struct {
 }
 
 type DialogParticipant struct {
-	DialogID int64
-	UserID   int64
-	Username string
-	Role     string
-	JoinedAt time.Time
+	DialogID  int64
+	UserID    int64
+	Username  string
+	Role      string
+	AvatarURL *string
+	JoinedAt  time.Time
 }
 
 type DialogRepository struct {
@@ -173,7 +174,7 @@ LIMIT 1
 
 func (r *DialogRepository) getParticipants(ctx context.Context, dialogID int64) ([]DialogParticipant, error) {
 	rows, err := r.db.Query(ctx,
-		`SELECT dp.dialog_id, dp.user_id, u.username, dp.role, dp.joined_at
+		`SELECT dp.dialog_id, dp.user_id, u.username, dp.role, u.avatar_url, dp.joined_at
 		 FROM dialog_participants dp
 		 JOIN users u ON u.id = dp.user_id
 		 WHERE dp.dialog_id = $1`, dialogID)
@@ -184,7 +185,7 @@ func (r *DialogRepository) getParticipants(ctx context.Context, dialogID int64) 
 	var parts []DialogParticipant
 	for rows.Next() {
 		var p DialogParticipant
-		if err := rows.Scan(&p.DialogID, &p.UserID, &p.Username, &p.Role, &p.JoinedAt); err != nil {
+		if err := rows.Scan(&p.DialogID, &p.UserID, &p.Username, &p.Role, &p.AvatarURL, &p.JoinedAt); err != nil {
 			return nil, err
 		}
 		parts = append(parts, p)

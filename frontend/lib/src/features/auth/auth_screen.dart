@@ -19,33 +19,60 @@ class AuthScreen extends StatefulWidget {
   State<AuthScreen> createState() => _AuthScreenState();
 }
 
-class _AuthScreenState extends State<AuthScreen> {
-  final _userController = TextEditingController();
-  final _passController = TextEditingController();
+class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateMixin {
+  final _usernameCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
   bool _isLogin = true;
   bool _loading = false;
+  String? _error;
   bool _obscurePassword = true;
+  late AnimationController _animController;
+  late Animation<double> _fadeAnimation;
+
+  @override
+  void initState() {
+    super.initState();
+    _animController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+    );
+    _fadeAnimation = Tween<double>(begin: 0, end: 1).animate(
+      CurvedAnimation(parent: _animController, curve: Curves.easeInOut),
+    );
+    _animController.forward();
+  }
 
   @override
   void dispose() {
-    _userController.dispose();
-    _passController.dispose();
+    _usernameCtrl.dispose();
+    _passwordCtrl.dispose();
+    _animController.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
-    final username = _userController.text.trim();
-    final password = _passController.text;
-    if (username.isEmpty || password.isEmpty) return;
+    final username = _usernameCtrl.text.trim();
+    final password = _passwordCtrl.text;
 
-    setState(() => _loading = true);
+    if (username.isEmpty || password.isEmpty) {
+      setState(() => _error = 'Please fill in all fields');
+      return;
+    }
+
+    if (!_isLogin && password.length < 6) {
+      setState(() => _error = 'Password must be at least 6 characters');
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
 
     try {
-      final path = _isLogin ? '/api/v1/auth/login' : '/api/v1/auth/register';
-      final res = await widget.api.post(path, {
-        'username': username,
-        'password': password,
-      });
+      final res = _isLogin
+          ? await widget.api.login(username, password)
+          : await widget.api.register(username, password);
 
       final accessToken = res['access_token'] as String;
       final refreshToken = res['refresh_token'] as String;
@@ -57,117 +84,174 @@ class _AuthScreenState extends State<AuthScreen> {
 
       if (!mounted) return;
       widget.onSuccess();
+    } on ApiException catch (e) {
+      setState(() {
+        _error = _parseError(e.message);
+        _loading = false;
+      });
     } catch (e) {
-      if (!mounted) return;
-      String message = 'Error';
-      if (e.toString().contains('invalid_credentials')) {
-        message = 'Invalid username or password';
-      } else if (e.toString().contains('username_taken')) {
-        message = 'Username already taken';
-      } else if (e.toString().contains('invalid_username')) {
-        message = 'Username must be 3-32 chars (a-z, 0-9, _)';
-      } else if (e.toString().contains('password_too_short')) {
-        message = 'Password must be at least 6 characters';
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message), backgroundColor: Colors.red.shade700),
-      );
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      setState(() {
+        _error = 'Connection error. Please try again.';
+        _loading = false;
+      });
     }
+  }
+
+  String _parseError(String error) {
+    switch (error) {
+      case 'invalid_credentials':
+        return 'Invalid username or password';
+      case 'username_taken':
+        return 'This username is already taken';
+      case 'invalid_username':
+        return 'Invalid username format';
+      case 'password_too_short':
+        return 'Password is too short';
+      default:
+        return error;
+    }
+  }
+
+  void _toggleMode() {
+    setState(() {
+      _isLogin = !_isLogin;
+      _error = null;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop = MediaQuery.of(context).size.width > 600;
+    final theme = Theme.of(context);
+    final size = MediaQuery.of(context).size;
+    final isWide = size.width > 600;
 
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(isDesktop ? 48 : 24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Icon(
-                  Icons.lock_outline,
-                  size: 64,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'CryMess',
-                  style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'End-to-End Encrypted Messenger',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 40),
-                TextField(
-                  controller: _userController,
-                  decoration: InputDecoration(
-                    labelText: 'Username',
-                    border: const OutlineInputBorder(),
-                    prefixIcon: const Icon(Icons.person_outline),
-                    filled: true,
-                    fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withOpacity(0.3),
-                  ),
-                  textInputAction: TextInputAction.next,
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _passController,
-                  obscureText: _obscurePassword,
-                  decoration: InputDecoration(
-                    labelText: 'Password',
-                    border: const OutlineInputBorder(),
-                    prefixIcon: const Icon(Icons.lock_outline),
-                    filled: true,
-                    fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withOpacity(0.3),
-                    suffixIcon: IconButton(
-                      icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility),
-                      onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: FadeTransition(
+              opacity: _fadeAnimation,
+              child: Container(
+                constraints: BoxConstraints(maxWidth: isWide ? 400 : double.infinity),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 80,
+                      height: 80,
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primary.withAlpha(25),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.lock_outline,
+                        size: 40,
+                        color: theme.colorScheme.primary,
+                      ),
                     ),
-                  ),
-                  onSubmitted: (_) => _submit(),
-                ),
-                const SizedBox(height: 24),
-                FilledButton(
-                  onPressed: _loading ? null : _submit,
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                  ),
-                  child: _loading
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                        )
-                      : Text(
-                          _isLogin ? 'Sign In' : 'Create Account',
-                          style: const TextStyle(fontSize: 16),
+                    const SizedBox(height: 24),
+                    Text(
+                      'CryMess',
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'End-to-end encrypted messenger',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurface.withAlpha(153),
+                      ),
+                    ),
+                    const SizedBox(height: 48),
+                    TextField(
+                      controller: _usernameCtrl,
+                      decoration: const InputDecoration(
+                        hintText: 'Username',
+                        prefixIcon: Icon(Icons.person_outline),
+                      ),
+                      textInputAction: TextInputAction.next,
+                      autocorrect: false,
+                      enabled: !_loading,
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: _passwordCtrl,
+                      decoration: InputDecoration(
+                        hintText: 'Password',
+                        prefixIcon: const Icon(Icons.lock_outline),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                          ),
+                          onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                         ),
+                      ),
+                      obscureText: _obscurePassword,
+                      textInputAction: TextInputAction.done,
+                      enabled: !_loading,
+                      onSubmitted: (_) => _submit(),
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.error.withAlpha(25),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.error_outline,
+                              color: theme.colorScheme.error,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _error!,
+                                style: TextStyle(color: theme.colorScheme.error),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 24),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 50,
+                      child: FilledButton(
+                        onPressed: _loading ? null : _submit,
+                        child: _loading
+                            ? const SizedBox(
+                                width: 24,
+                                height: 24,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : Text(
+                                _isLogin ? 'Sign In' : 'Create Account',
+                                style: const TextStyle(fontSize: 16),
+                              ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    TextButton(
+                      onPressed: _loading ? null : _toggleMode,
+                      child: Text(
+                        _isLogin
+                            ? "Don't have an account? Sign Up"
+                            : 'Already have an account? Sign In',
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 16),
-                TextButton(
-                  onPressed: () => setState(() => _isLogin = !_isLogin),
-                  child: Text(
-                    _isLogin
-                        ? "Don't have an account? Sign Up"
-                        : 'Already have an account? Sign In',
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),

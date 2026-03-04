@@ -24,6 +24,7 @@ func RegisterRoutes(r *gin.Engine, h *Handlers, authSvc *auth.Service, hub *ws.H
 	{
 		me.GET("", h.GetMe)
 		me.PATCH("", h.UpdateMe)
+		me.POST("/avatar", h.UploadAvatar)
 	}
 
 	users := api.Group("/users")
@@ -42,6 +43,12 @@ func RegisterRoutes(r *gin.Engine, h *Handlers, authSvc *auth.Service, hub *ws.H
 		dialogs.POST("/:id/messages", h.SendMessage)
 	}
 
+	files := api.Group("/files")
+	files.Use(authSvc.Middleware())
+	{
+		files.POST("/upload", h.UploadFile)
+	}
+
 	logoutGroup := api.Group("/auth")
 	logoutGroup.Use(authSvc.Middleware())
 	{
@@ -49,6 +56,8 @@ func RegisterRoutes(r *gin.Engine, h *Handlers, authSvc *auth.Service, hub *ws.H
 	}
 
 	r.GET("/ws", authSvc.Middleware(), hub.HandleWS)
+
+	r.Static("/uploads", h.UploadPath)
 
 	r.GET("/healthz", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})

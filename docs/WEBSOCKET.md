@@ -87,6 +87,75 @@
 
 ---
 
+## WebRTC Signaling Events
+
+### call_offer
+
+Входящий звонок.
+
+```json
+{
+  "type": "call_offer",
+  "data": {
+    "dialog_id": 1,
+    "caller_id": 2,
+    "caller_name": "jane",
+    "sdp": "v=0\r\no=...",
+    "type": "offer",
+    "video": true
+  }
+}
+```
+
+### call_answer
+
+Ответ на звонок.
+
+```json
+{
+  "type": "call_answer",
+  "data": {
+    "dialog_id": 1,
+    "caller_id": 1,
+    "sdp": "v=0\r\no=...",
+    "type": "answer"
+  }
+}
+```
+
+### call_ice_candidate
+
+ICE candidate для установки соединения.
+
+```json
+{
+  "type": "call_ice_candidate",
+  "data": {
+    "dialog_id": 1,
+    "caller_id": 2,
+    "candidate": "candidate:...",
+    "sdpMid": "0",
+    "sdpMLineIndex": 0
+  }
+}
+```
+
+### call_hangup
+
+Завершение звонка.
+
+```json
+{
+  "type": "call_hangup",
+  "data": {
+    "dialog_id": 1,
+    "caller_id": 2
+  }
+}
+```
+
+---
+
 ## Client → Server Events
 
 ### typing
@@ -123,6 +192,70 @@ Keep-alive для поддержания соединения.
 ```
 
 Сервер ответит `pong`. Рекомендуется отправлять каждые 25-30 секунд.
+
+### call_offer
+
+Инициировать звонок.
+
+```json
+{
+  "type": "call_offer",
+  "data": {
+    "dialog_id": 1,
+    "target_user_id": 2,
+    "sdp": "v=0\r\no=...",
+    "type": "offer",
+    "video": true
+  }
+}
+```
+
+### call_answer
+
+Принять звонок.
+
+```json
+{
+  "type": "call_answer",
+  "data": {
+    "dialog_id": 1,
+    "target_user_id": 2,
+    "sdp": "v=0\r\no=...",
+    "type": "answer"
+  }
+}
+```
+
+### call_ice_candidate
+
+Отправить ICE candidate.
+
+```json
+{
+  "type": "call_ice_candidate",
+  "data": {
+    "dialog_id": 1,
+    "target_user_id": 2,
+    "candidate": "candidate:...",
+    "sdpMid": "0",
+    "sdpMLineIndex": 0
+  }
+}
+```
+
+### call_hangup
+
+Завершить/отклонить звонок.
+
+```json
+{
+  "type": "call_hangup",
+  "data": {
+    "dialog_id": 1,
+    "target_user_id": 2
+  }
+}
+```
 
 ---
 

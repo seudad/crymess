@@ -2,8 +2,15 @@ package http
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"messenger-backend/internal/auth"
 	"messenger-backend/internal/domain"
@@ -13,11 +20,13 @@ import (
 )
 
 type Handlers struct {
-	Auth     *auth.Service
-	Users    *domain.UserRepository
-	Dialogs  *domain.DialogRepository
-	Messages *domain.MessageRepository
-	Hub      *ws.Hub
+	Auth       *auth.Service
+	Users      *domain.UserRepository
+	Dialogs    *domain.DialogRepository
+	Messages   *domain.MessageRepository
+	Files      *domain.FileRepository
+	Hub        *ws.Hub
+	UploadPath string
 }
 
 // --- Auth ---
@@ -143,6 +152,54 @@ func (h *Handlers) UpdateMe(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
+func (h *Handlers) UploadAvatar(c *gin.Context) {
+	uid := c.GetInt64("user_id")
+
+	file, header, err := c.Request.FormFile("avatar")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "no_file"})
+		return
+	}
+	defer file.Close()
+
+	if header.Size > 5*1024*1024 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "file_too_large"})
+		return
+	}
+
+	ext := filepath.Ext(header.Filename)
+	if ext == "" {
+		ext = ".jpg"
+	}
+	filename := fmt.Sprintf("avatar_%d_%s%s", uid, randomString(8), ext)
+	storagePath := filepath.Join(h.UploadPath, "avatars", filename)
+
+	if err := os.MkdirAll(filepath.Dir(storagePath), 0755); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "storage_error"})
+		return
+	}
+
+	dst, err := os.Create(storagePath)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "storage_error"})
+		return
+	}
+	defer dst.Close()
+
+	if _, err := io.Copy(dst, file); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "storage_error"})
+		return
+	}
+
+	avatarURL := "/uploads/avatars/" + filename
+	if err := h.Users.UpdateAvatar(c.Request.Context(), uid, avatarURL); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "update_failed"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"avatar_url": avatarURL})
+}
+
 // --- Users search ---
 
 func (h *Handlers) SearchUsers(c *gin.Context) {
@@ -166,8 +223,8 @@ func (h *Handlers) SearchUsers(c *gin.Context) {
 // --- Dialogs ---
 
 type createDialogInput struct {
-	UserID  int64  `json:"user_id"`
-	IsGroup bool   `json:"is_group"`
+	UserID  int64 `json:"user_id"`
+	IsGroup bool  `json:"is_group"`
 }
 
 func (h *Handlers) ListDialogs(c *gin.Context) {
@@ -238,8 +295,10 @@ func (h *Handlers) GetDialog(c *gin.Context) {
 // --- Messages ---
 
 type sendMessageInput struct {
-	Ciphertext string `json:"ciphertext" binding:"required"`
-	Nonce      string `json:"nonce"`
+	Ciphertext  string `json:"ciphertext" binding:"required"`
+	Nonce       string `json:"nonce"`
+	MessageType string `json:"message_type"`
+	FileID      *int64 `json:"file_id"`
 }
 
 func (h *Handlers) ListMessages(c *gin.Context) {
@@ -267,7 +326,7 @@ func (h *Handlers) ListMessages(c *gin.Context) {
 
 	items := make([]gin.H, 0, len(msgs))
 	for _, m := range msgs {
-		items = append(items, messageJSON(&m))
+		items = append(items, h.messageJSONWithFile(c.Request.Context(), &m))
 	}
 	c.JSON(http.StatusOK, gin.H{"items": items})
 }
@@ -292,16 +351,107 @@ func (h *Handlers) SendMessage(c *gin.Context) {
 		return
 	}
 
-	msg, err := h.Messages.Create(c.Request.Context(), dialogID, uid, in.Ciphertext, in.Nonce)
+	msgType := in.MessageType
+	if msgType == "" {
+		msgType = "text"
+	}
+
+	msg, err := h.Messages.Create(c.Request.Context(), dialogID, uid, in.Ciphertext, in.Nonce, msgType, in.FileID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "send_failed"})
 		return
 	}
 
-	// Broadcast via WebSocket to all dialog participants
 	go h.broadcastMessage(dialogID, msg, uid)
 
-	c.JSON(http.StatusCreated, messageJSON(msg))
+	c.JSON(http.StatusCreated, h.messageJSONWithFile(c.Request.Context(), msg))
+}
+
+// --- File Upload ---
+
+func (h *Handlers) UploadFile(c *gin.Context) {
+	uid := c.GetInt64("user_id")
+
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "no_file"})
+		return
+	}
+	defer file.Close()
+
+	if header.Size > 50*1024*1024 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "file_too_large"})
+		return
+	}
+
+	ext := filepath.Ext(header.Filename)
+	filename := fmt.Sprintf("%d_%s%s", uid, randomString(16), ext)
+
+	mimeType := header.Header.Get("Content-Type")
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
+
+	subdir := "files"
+	if strings.HasPrefix(mimeType, "image/") {
+		subdir = "images"
+	} else if strings.HasPrefix(mimeType, "video/") {
+		subdir = "videos"
+	} else if strings.HasPrefix(mimeType, "audio/") {
+		subdir = "audio"
+	}
+
+	storagePath := filepath.Join(h.UploadPath, subdir, filename)
+
+	if err := os.MkdirAll(filepath.Dir(storagePath), 0755); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "storage_error"})
+		return
+	}
+
+	dst, err := os.Create(storagePath)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "storage_error"})
+		return
+	}
+	defer dst.Close()
+
+	if _, err := io.Copy(dst, file); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "storage_error"})
+		return
+	}
+
+	f, err := h.Files.Create(c.Request.Context(), uid, filename, header.Filename, mimeType, header.Size, storagePath)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "db_error"})
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"id":            f.ID,
+		"filename":      f.Filename,
+		"original_name": f.OriginalName,
+		"mime_type":     f.MimeType,
+		"size":          f.SizeBytes,
+		"url":           "/uploads/" + subdir + "/" + filename,
+	})
+}
+
+func (h *Handlers) GetFile(c *gin.Context) {
+	filename := c.Param("filename")
+	subdir := c.Param("subdir")
+
+	if subdir == "" {
+		subdir = "files"
+	}
+
+	filePath := filepath.Join(h.UploadPath, subdir, filename)
+
+	if _, err := os.Stat(filePath); os.IsNotExist(err) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "not_found"})
+		return
+	}
+
+	c.File(filePath)
 }
 
 func (h *Handlers) broadcastMessage(dialogID int64, msg *domain.Message, senderID int64) {
@@ -313,7 +463,7 @@ func (h *Handlers) broadcastMessage(dialogID int64, msg *domain.Message, senderI
 	for _, id := range participantIDs {
 		uids = append(uids, uint64(id))
 	}
-	payload := ws.NewMessageEvent(msg.ID, msg.DialogID, msg.SenderID, msg.Ciphertext, msg.Nonce, msg.SentAt)
+	payload := ws.NewMessageEvent(msg.ID, msg.DialogID, msg.SenderID, msg.Ciphertext, msg.Nonce, msg.MessageType, msg.FileID, msg.SentAt)
 	h.Hub.BroadcastNewMessage(uids, payload)
 }
 
@@ -332,9 +482,10 @@ func dialogJSON(d *domain.DialogWithMeta) gin.H {
 	parts := make([]gin.H, 0, len(d.Participants))
 	for _, p := range d.Participants {
 		parts = append(parts, gin.H{
-			"user_id":  p.UserID,
-			"username": p.Username,
-			"role":     p.Role,
+			"user_id":    p.UserID,
+			"username":   p.Username,
+			"role":       p.Role,
+			"avatar_url": p.AvatarURL,
 		})
 	}
 	result := gin.H{
@@ -352,12 +503,49 @@ func dialogJSON(d *domain.DialogWithMeta) gin.H {
 }
 
 func messageJSON(m *domain.Message) gin.H {
-	return gin.H{
-		"id":         m.ID,
-		"dialog_id":  m.DialogID,
-		"sender_id":  m.SenderID,
-		"ciphertext": m.Ciphertext,
-		"nonce":      m.Nonce,
-		"sent_at":    m.SentAt,
+	result := gin.H{
+		"id":           m.ID,
+		"dialog_id":    m.DialogID,
+		"sender_id":    m.SenderID,
+		"ciphertext":   m.Ciphertext,
+		"nonce":        m.Nonce,
+		"message_type": m.MessageType,
+		"sent_at":      m.SentAt,
 	}
+	if m.FileID != nil {
+		result["file_id"] = *m.FileID
+	}
+	return result
+}
+
+func (h *Handlers) messageJSONWithFile(ctx context.Context, m *domain.Message) gin.H {
+	result := messageJSON(m)
+	if m.FileID != nil {
+		f, err := h.Files.GetByID(ctx, *m.FileID)
+		if err == nil {
+			subdir := "files"
+			if strings.HasPrefix(f.MimeType, "image/") {
+				subdir = "images"
+			} else if strings.HasPrefix(f.MimeType, "video/") {
+				subdir = "videos"
+			} else if strings.HasPrefix(f.MimeType, "audio/") {
+				subdir = "audio"
+			}
+			result["file"] = gin.H{
+				"id":            f.ID,
+				"filename":      f.Filename,
+				"original_name": f.OriginalName,
+				"mime_type":     f.MimeType,
+				"size":          f.SizeBytes,
+				"url":           "/uploads/" + subdir + "/" + f.Filename,
+			}
+		}
+	}
+	return result
+}
+
+func randomString(n int) string {
+	b := make([]byte, n)
+	rand.Read(b)
+	return hex.EncodeToString(b)[:n]
 }

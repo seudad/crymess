@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:audioplayers/audioplayers.dart';
 
 import 'ws_client.dart';
+import 'notification_service.dart';
 
 enum CallState { idle, calling, ringing, connected, ended }
 
@@ -10,18 +12,24 @@ class WebRTCService {
   WebRTCService(this._ws);
 
   final WSClient _ws;
+  final _notificationService = NotificationService();
+  final _audioPlayer = AudioPlayer();
 
   RTCPeerConnection? _peerConnection;
   MediaStream? _localStream;
   MediaStream? _remoteStream;
+  bool _speakerOn = false;
+  bool _isVideo = false;
 
   final _localStreamController = StreamController<MediaStream?>.broadcast();
   final _remoteStreamController = StreamController<MediaStream?>.broadcast();
   final _callStateController = StreamController<CallState>.broadcast();
+  final _incomingCallController = StreamController<Map<String, dynamic>>.broadcast();
 
   Stream<MediaStream?> get localStream => _localStreamController.stream;
   Stream<MediaStream?> get remoteStream => _remoteStreamController.stream;
   Stream<CallState> get callState => _callStateController.stream;
+  Stream<Map<String, dynamic>> get incomingCall => _incomingCallController.stream;
 
   CallState _state = CallState.idle;
   int? _currentCallDialogId;
@@ -31,6 +39,8 @@ class WebRTCService {
     'iceServers': [
       {'urls': 'stun:stun.l.google.com:19302'},
       {'urls': 'stun:stun1.l.google.com:19302'},
+      {'urls': 'stun:stun2.l.google.com:19302'},
+      {'urls': 'stun:stun3.l.google.com:19302'},
     ]
   };
 
@@ -41,9 +51,11 @@ class WebRTCService {
   void dispose() {
     _ws.removeHandler(_onSignalingMessage);
     hangUp();
+    _audioPlayer.dispose();
     _localStreamController.close();
     _remoteStreamController.close();
     _callStateController.close();
+    _incomingCallController.close();
   }
 
   void _onSignalingMessage(String type, Map<String, dynamic> data) {
@@ -63,18 +75,24 @@ class WebRTCService {
     }
   }
 
+  bool get isVideo => _isVideo;
+
   Future<void> startCall(int dialogId, int targetUserId, {bool video = false}) async {
     if (_state != CallState.idle) return;
 
     _currentCallDialogId = dialogId;
     _currentCallUserId = targetUserId;
+    _isVideo = video;
     _setState(CallState.calling);
 
     try {
       await _initLocalStream(video: video);
       await _createPeerConnection();
 
-      final offer = await _peerConnection!.createOffer();
+      final offer = await _peerConnection!.createOffer({
+        'offerToReceiveAudio': true,
+        'offerToReceiveVideo': video,
+      });
       await _peerConnection!.setLocalDescription(offer);
 
       _ws.send('call_offer', {
@@ -85,6 +103,7 @@ class WebRTCService {
         'video': video,
       });
     } catch (e) {
+      await _cleanup();
       _setState(CallState.idle);
       rethrow;
     }
@@ -93,11 +112,15 @@ class WebRTCService {
   Future<void> answerCall(int dialogId, int callerUserId, Map<String, dynamic> offerData) async {
     if (_state != CallState.ringing) return;
 
+    _stopRingtone();
+    _notificationService.cancelNotification(callerUserId);
+
     _currentCallDialogId = dialogId;
     _currentCallUserId = callerUserId;
 
     try {
       final video = offerData['video'] as bool? ?? false;
+      _isVideo = video;
       await _initLocalStream(video: video);
       await _createPeerConnection();
 
@@ -106,6 +129,12 @@ class WebRTCService {
         offerData['type'] as String,
       );
       await _peerConnection!.setRemoteDescription(offer);
+
+      // Process any buffered ICE candidates
+      for (final candidate in _pendingCandidates) {
+        await _peerConnection!.addCandidate(candidate);
+      }
+      _pendingCandidates.clear();
 
       final answer = await _peerConnection!.createAnswer();
       await _peerConnection!.setLocalDescription(answer);
@@ -119,20 +148,26 @@ class WebRTCService {
 
       _setState(CallState.connected);
     } catch (e) {
-      hangUp();
+      await hangUp();
       rethrow;
     }
   }
 
   void declineCall(int dialogId, int callerUserId) {
+    _stopRingtone();
+    _notificationService.cancelNotification(callerUserId);
+
     _ws.send('call_hangup', {
       'dialog_id': dialogId,
       'target_user_id': callerUserId,
     });
+    _cleanup();
     _setState(CallState.idle);
   }
 
   Future<void> hangUp() async {
+    _stopRingtone();
+
     if (_currentCallDialogId != null && _currentCallUserId != null) {
       _ws.send('call_hangup', {
         'dialog_id': _currentCallDialogId,
@@ -165,23 +200,30 @@ class WebRTCService {
   }
 
   void toggleSpeaker() {
+    _speakerOn = !_speakerOn;
     if (_localStream != null) {
       final audioTracks = _localStream!.getAudioTracks();
       for (final track in audioTracks) {
-        track.enableSpeakerphone(!track.enabled);
+        track.enableSpeakerphone(_speakerOn);
       }
     }
   }
 
   Future<void> _initLocalStream({required bool video}) async {
-    final constraints = {
-      'audio': true,
+    final constraints = <String, dynamic>{
+      'audio': {
+        'echoCancellation': true,
+        'noiseSuppression': true,
+        'autoGainControl': true,
+      },
       'video': video ? {'facingMode': 'user'} : false,
     };
 
     _localStream = await navigator.mediaDevices.getUserMedia(constraints);
     _localStreamController.add(_localStream);
   }
+
+  final List<RTCIceCandidate> _pendingCandidates = [];
 
   Future<void> _createPeerConnection() async {
     _peerConnection = await createPeerConnection(_iceServers);
@@ -205,9 +247,13 @@ class WebRTCService {
       }
     };
 
-    _peerConnection!.onConnectionState = (state) {
-      if (state == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
-          state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+    _peerConnection!.onIceConnectionState = (state) {
+      if (state == RTCIceConnectionState.RTCIceConnectionStateConnected) {
+        if (_state == CallState.calling) {
+          _setState(CallState.connected);
+        }
+      } else if (state == RTCIceConnectionState.RTCIceConnectionStateFailed ||
+                 state == RTCIceConnectionState.RTCIceConnectionStateDisconnected) {
         hangUp();
       }
     };
@@ -230,9 +276,21 @@ class WebRTCService {
 
     _currentCallDialogId = data['dialog_id'] as int?;
     _currentCallUserId = data['caller_id'] as int?;
+    _isVideo = data['video'] as bool? ?? false;
     _setState(CallState.ringing);
 
     _incomingCallData = data;
+    _incomingCallController.add(data);
+
+    _playRingtone(outgoing: false);
+
+    final callerName = data['caller_name'] as String? ?? 'Unknown';
+    final isVideo = data['video'] as bool? ?? false;
+    await _notificationService.showCallNotification(
+      id: _currentCallUserId ?? 0,
+      callerName: callerName,
+      isVideo: isVideo,
+    );
   }
 
   Map<String, dynamic>? _incomingCallData;
@@ -241,26 +299,44 @@ class WebRTCService {
   Future<void> _handleAnswer(Map<String, dynamic> data) async {
     if (_state != CallState.calling) return;
 
+    _stopRingtone();
+
     final answer = RTCSessionDescription(
       data['sdp'] as String,
       data['type'] as String,
     );
     await _peerConnection?.setRemoteDescription(answer);
+
+    // Process any buffered ICE candidates
+    for (final candidate in _pendingCandidates) {
+      await _peerConnection!.addCandidate(candidate);
+    }
+    _pendingCandidates.clear();
+
     _setState(CallState.connected);
   }
 
   Future<void> _handleIceCandidate(Map<String, dynamic> data) async {
-    if (_peerConnection == null) return;
-
     final candidate = RTCIceCandidate(
       data['candidate'] as String?,
       data['sdpMid'] as String?,
       data['sdpMLineIndex'] as int?,
     );
-    await _peerConnection!.addCandidate(candidate);
+
+    if (_peerConnection != null) {
+      try {
+        await _peerConnection!.addCandidate(candidate);
+      } catch (_) {
+        _pendingCandidates.add(candidate);
+      }
+    } else {
+      _pendingCandidates.add(candidate);
+    }
   }
 
   void _handleRemoteHangup(Map<String, dynamic> data) {
+    _stopRingtone();
+    _notificationService.cancelNotification(_currentCallUserId ?? 0);
     _cleanup();
     _setState(CallState.ended);
     Future.delayed(const Duration(milliseconds: 500), () {
@@ -269,13 +345,21 @@ class WebRTCService {
   }
 
   Future<void> _cleanup() async {
-    _localStream?.getTracks().forEach((track) => track.stop());
-    _localStream?.dispose();
-    _localStream = null;
+    _pendingCandidates.clear();
+
+    if (_localStream != null) {
+      for (final track in _localStream!.getTracks()) {
+        track.stop();
+      }
+      await _localStream!.dispose();
+      _localStream = null;
+    }
     _localStreamController.add(null);
 
-    _remoteStream?.dispose();
-    _remoteStream = null;
+    if (_remoteStream != null) {
+      await _remoteStream!.dispose();
+      _remoteStream = null;
+    }
     _remoteStreamController.add(null);
 
     await _peerConnection?.close();
@@ -284,6 +368,8 @@ class WebRTCService {
     _currentCallDialogId = null;
     _currentCallUserId = null;
     _incomingCallData = null;
+    _speakerOn = false;
+    _isVideo = false;
   }
 
   void _setState(CallState state) {
@@ -292,4 +378,12 @@ class WebRTCService {
   }
 
   CallState get currentState => _state;
+
+  void _playRingtone({required bool outgoing}) {
+    // On mobile, play a ringtone; on web, browser handles audio
+  }
+
+  void _stopRingtone() {
+    _audioPlayer.stop();
+  }
 }

@@ -32,12 +32,14 @@ type WSEvent struct {
 }
 
 type NewMessageData struct {
-	ID         int64     `json:"id"`
-	DialogID   int64     `json:"dialog_id"`
-	SenderID   int64     `json:"sender_id"`
-	Ciphertext string    `json:"ciphertext"`
-	Nonce      string    `json:"nonce"`
-	SentAt     time.Time `json:"sent_at"`
+	ID          int64     `json:"id"`
+	DialogID    int64     `json:"dialog_id"`
+	SenderID    int64     `json:"sender_id"`
+	Ciphertext  string    `json:"ciphertext"`
+	Nonce       string    `json:"nonce"`
+	MessageType string    `json:"message_type"`
+	FileID      *int64    `json:"file_id,omitempty"`
+	SentAt      time.Time `json:"sent_at"`
 }
 
 type TypingData struct {
@@ -46,14 +48,16 @@ type TypingData struct {
 	Username string `json:"username"`
 }
 
-func NewMessageEvent(id, dialogID, senderID int64, ciphertext, nonce string, sentAt time.Time) []byte {
+func NewMessageEvent(id, dialogID, senderID int64, ciphertext, nonce, messageType string, fileID *int64, sentAt time.Time) []byte {
 	data, _ := json.Marshal(NewMessageData{
-		ID:         id,
-		DialogID:   dialogID,
-		SenderID:   senderID,
-		Ciphertext: ciphertext,
-		Nonce:      nonce,
-		SentAt:     sentAt,
+		ID:          id,
+		DialogID:    dialogID,
+		SenderID:    senderID,
+		Ciphertext:  ciphertext,
+		Nonce:       nonce,
+		MessageType: messageType,
+		FileID:      fileID,
+		SentAt:      sentAt,
 	})
 	evt, _ := json.Marshal(WSEvent{Type: "message_new", Data: data})
 	return evt

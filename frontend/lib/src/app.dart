@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 
 import 'core/api_client.dart';
 import 'core/auth_storage.dart';
+import 'core/notification_service.dart';
 import 'core/ws_client.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/home/home_screen.dart';
+import 'theme/app_theme.dart';
 
-const _defaultBaseUrl = 'https://de1.seudad.online';
+const _defaultApiBaseUrl = 'https://api.crymess.ru';
 
 class CryMessApp extends StatefulWidget {
   const CryMessApp({super.key});
@@ -29,7 +31,7 @@ class _CryMessAppState extends State<CryMessApp> {
   }
 
   Future<void> _initApp() async {
-    const baseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: _defaultBaseUrl);
+    const baseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: _defaultApiBaseUrl);
     final wsUrl = baseUrl
         .replaceFirst('https://', 'wss://')
         .replaceFirst('http://', 'ws://');
@@ -41,6 +43,8 @@ class _CryMessAppState extends State<CryMessApp> {
     _ws = WSClient('$wsUrl/ws');
 
     _api.loadFromStorage();
+
+    await NotificationService().init();
 
     if (_storage.isLoggedIn) {
       _ws.connect(_api.token!);
@@ -66,28 +70,38 @@ class _CryMessAppState extends State<CryMessApp> {
     return MaterialApp(
       title: 'CryMess',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF6C5CE7),
-          brightness: Brightness.light,
-        ),
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF6C5CE7),
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-      ),
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: ThemeMode.system,
       home: _buildHome(),
     );
   }
 
   Widget _buildHome() {
     if (!_initialized) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
+      return Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.lock_outline,
+                size: 64,
+                color: AppTheme.light.colorScheme.primary,
+              ),
+              const SizedBox(height: 24),
+              const Text(
+                'CryMess',
+                style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 16),
+              const CircularProgressIndicator(),
+            ],
+          ),
+        ),
       );
     }
 

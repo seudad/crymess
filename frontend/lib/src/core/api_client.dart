@@ -85,6 +85,45 @@ class ApiClient {
     return _parse(resp);
   }
 
+  Future<Map<String, dynamic>> patch(
+    String path,
+    Map<String, dynamic> body, {
+    bool auth = false,
+  }) async {
+    final uri = Uri.parse(baseUrl).resolve(path);
+    final resp = await http.patch(
+      uri,
+      headers: _headers(auth: auth),
+      body: jsonEncode(body),
+    );
+    if (resp.statusCode == 401 && auth && _refreshToken != null) {
+      final refreshed = await _tryRefresh();
+      if (refreshed) {
+        final retry = await http.patch(
+          uri,
+          headers: _headers(auth: true),
+          body: jsonEncode(body),
+        );
+        return _parse(retry);
+      }
+    }
+    return _parse(resp);
+  }
+
+  Future<Map<String, dynamic>> login(String username, String password) async {
+    return post('/api/v1/auth/login', {
+      'username': username,
+      'password': password,
+    });
+  }
+
+  Future<Map<String, dynamic>> register(String username, String password) async {
+    return post('/api/v1/auth/register', {
+      'username': username,
+      'password': password,
+    });
+  }
+
   Future<bool> _tryRefresh() async {
     try {
       final uri = Uri.parse(baseUrl).resolve('/api/v1/auth/refresh');
@@ -110,12 +149,25 @@ class ApiClient {
     }
     return jsonDecode(resp.body) as Map<String, dynamic>;
   }
+
+  Map<String, dynamic> parseResponse(http.Response resp) {
+    return _parse(resp);
+  }
 }
 
 class ApiException implements Exception {
   final int statusCode;
   final String body;
   ApiException(this.statusCode, this.body);
+
+  String get message {
+    try {
+      final data = jsonDecode(body) as Map<String, dynamic>;
+      return data['error'] as String? ?? body;
+    } catch (_) {
+      return body;
+    }
+  }
 
   @override
   String toString() => 'ApiException($statusCode): $body';
