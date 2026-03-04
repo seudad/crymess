@@ -1,5 +1,5 @@
-name: secure_messenger
-description: "Cross-platform E2E messenger client"
+name: crymess
+description: "CryMess - Cross-platform E2E encrypted messenger"
 version: 0.1.0
 environment:
   sdk: ">=3.0.0 <4.0.0"
@@ -10,6 +10,9 @@ dependencies:
   cupertino_icons: ^1.0.6
   http: ^1.1.0
   web_socket_channel: ^2.4.0
+  shared_preferences: ^2.2.2
+  flutter_webrtc: ^0.12.0
+  permission_handler: ^11.3.0
 
 dev_dependencies:
   flutter_test:
