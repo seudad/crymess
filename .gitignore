@@ -1,2 +1,8 @@
 .env
 deploy/scripts/
+.vscode/
+.dart_tool/
+.idea/
+*.iml
+*.log
+build/

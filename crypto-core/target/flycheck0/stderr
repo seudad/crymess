@@ -1,9 +1,9 @@
     Updating crates.io index
 error: failed to select a version for `aes-gcm`.
-    ... required by package `crypto-core v0.1.0 (/Users/seeu/ete/crypto-core)`
+    ... required by package `CryMess v0.1.0 (/Users/seeu/ete/crypto-core)`
 versions that meet the requirements `^0.10` are: 0.10.3, 0.10.2, 0.10.1, 0.10.0
 
-package `crypto-core` depends on `aes-gcm` with feature `aes256` but `aes-gcm` does not have that feature.
+package `CryMess` depends on `aes-gcm` with feature `aes256` but `aes-gcm` does not have that feature.
  package `aes-gcm` does have feature `aes`
 
 

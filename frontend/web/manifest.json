@@ -1,11 +1,11 @@
 {
-    "name": "secure_messenger",
-    "short_name": "secure_messenger",
+    "name": "Cryptic Messenger",
+    "short_name": "CryMess",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "The privacy.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
