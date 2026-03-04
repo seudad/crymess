@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'src/app.dart';
 
 void main() {
-  runApp(const MessengerApp());
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const CryMessApp());
 }
 

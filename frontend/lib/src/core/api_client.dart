@@ -2,10 +2,13 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'auth_storage.dart';
+
 class ApiClient {
-  ApiClient(this.baseUrl);
+  ApiClient(this.baseUrl, this._storage);
 
   final String baseUrl;
+  final AuthStorage _storage;
   String? _token;
   String? _refreshToken;
 
@@ -14,6 +17,23 @@ class ApiClient {
   void setTokens(String access, String refresh) {
     _token = access;
     _refreshToken = refresh;
+  }
+
+  void loadFromStorage() {
+    _token = _storage.accessToken;
+    _refreshToken = _storage.refreshToken;
+  }
+
+  Future<void> persistTokens() async {
+    if (_token != null && _refreshToken != null) {
+      await _storage.saveTokens(_token!, _refreshToken!);
+    }
+  }
+
+  Future<void> clearTokens() async {
+    _token = null;
+    _refreshToken = null;
+    await _storage.clear();
   }
 
   Map<String, String> _headers({bool auth = false}) {
@@ -77,6 +97,7 @@ class ApiClient {
         final data = jsonDecode(resp.body) as Map<String, dynamic>;
         _token = data['access_token'] as String;
         _refreshToken = data['refresh_token'] as String;
+        await persistTokens();
         return true;
       }
     } catch (_) {}

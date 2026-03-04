@@ -1,17 +1,32 @@
-# secure_messenger
+# CryMess Flutter Client
 
-A new Flutter project.
+Cross-platform E2E encrypted messenger client.
 
-## Getting Started
+## Platforms
 
-This project is a starting point for a Flutter application.
+- iOS
+- Android
+- Web
+- macOS
+- Windows
+- Linux
 
-A few resources to get you started if this is your first Flutter project:
+## Development
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```bash
+flutter pub get
+flutter run
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Build
+
+```bash
+# Web
+flutter build web --dart-define=API_BASE_URL=https://de1.seudad.online
+
+# iOS
+flutter build ios
+
+# Android
+flutter build apk
+```

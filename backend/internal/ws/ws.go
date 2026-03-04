@@ -127,8 +127,68 @@ func (h *Hub) HandleWS(c *gin.Context) {
 		case "ping":
 			resp, _ := json.Marshal(WSEvent{Type: "pong"})
 			_ = conn.WriteMessage(websocket.TextMessage, resp)
+
+		case "call_offer", "call_answer", "call_ice_candidate", "call_hangup":
+			h.handleCallSignaling(evt, userID, uname)
 		}
 	}
+}
+
+func (h *Hub) handleCallSignaling(evt WSEvent, callerID int64, callerName string) {
+	var signalData struct {
+		DialogID     int64  `json:"dialog_id"`
+		TargetUserID int64  `json:"target_user_id"`
+		SDP          string `json:"sdp,omitempty"`
+		Type         string `json:"type,omitempty"`
+		Video        bool   `json:"video,omitempty"`
+		Candidate    string `json:"candidate,omitempty"`
+		SDPMid       string `json:"sdpMid,omitempty"`
+		SDPMLineIdx  int    `json:"sdpMLineIndex,omitempty"`
+	}
+
+	if err := json.Unmarshal(evt.Data, &signalData); err != nil {
+		log.Printf("call signaling parse error: %v", err)
+		return
+	}
+
+	var responseData map[string]interface{}
+
+	switch evt.Type {
+	case "call_offer":
+		responseData = map[string]interface{}{
+			"dialog_id":   signalData.DialogID,
+			"caller_id":   callerID,
+			"caller_name": callerName,
+			"sdp":         signalData.SDP,
+			"type":        signalData.Type,
+			"video":       signalData.Video,
+		}
+	case "call_answer":
+		responseData = map[string]interface{}{
+			"dialog_id": signalData.DialogID,
+			"caller_id": callerID,
+			"sdp":       signalData.SDP,
+			"type":      signalData.Type,
+		}
+	case "call_ice_candidate":
+		responseData = map[string]interface{}{
+			"dialog_id":     signalData.DialogID,
+			"caller_id":     callerID,
+			"candidate":     signalData.Candidate,
+			"sdpMid":        signalData.SDPMid,
+			"sdpMLineIndex": signalData.SDPMLineIdx,
+		}
+	case "call_hangup":
+		responseData = map[string]interface{}{
+			"dialog_id": signalData.DialogID,
+			"caller_id": callerID,
+		}
+	}
+
+	data, _ := json.Marshal(responseData)
+	payload, _ := json.Marshal(WSEvent{Type: evt.Type, Data: data})
+
+	h.BroadcastNewMessage([]uint64{uint64(signalData.TargetUserID)}, payload)
 }
 
 func (h *Hub) BroadcastNewMessage(userIDs []uint64, payload []byte) {

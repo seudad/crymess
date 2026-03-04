@@ -1,4 +1,4 @@
-# Secure Messenger
+# CryMess
 
 Кроссплатформенный мессенджер с end-to-end шифрованием.
 

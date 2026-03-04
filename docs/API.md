@@ -2,7 +2,7 @@
 
 ## Overview
 
-REST API для Secure Messenger.
+REST API для CryMess.
 
 - **Base URL**: `https://de1.seudad.online/api/v1`
 - **Content-Type**: `application/json`

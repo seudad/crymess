@@ -1,11 +1,11 @@
 {
-    "name": "Cryptic Messenger",
+    "name": "CryMess",
     "short_name": "CryMess",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "The privacy.",
+    "background_color": "#6C5CE7",
+    "theme_color": "#6C5CE7",
+    "description": "End-to-End Encrypted Messenger",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

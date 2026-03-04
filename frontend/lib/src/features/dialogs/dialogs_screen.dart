@@ -57,7 +57,7 @@ class _DialogsScreenState extends State<DialogsScreen> {
 
   Future<void> _newDialog() async {
     final username = await _showSearchDialog();
-    if (username == null) return;
+    if (username == null || username.isEmpty) return;
 
     try {
       final searchRes = await widget.api.get(
@@ -98,13 +98,16 @@ class _DialogsScreenState extends State<DialogsScreen> {
     return showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('New dialog'),
+        title: const Text('New Chat'),
         content: TextField(
           controller: controller,
+          autofocus: true,
           decoration: const InputDecoration(
-            hintText: 'Username to chat with',
+            hintText: 'Enter username',
             border: OutlineInputBorder(),
+            prefixIcon: Icon(Icons.search),
           ),
+          onSubmitted: (value) => Navigator.pop(ctx, value.trim()),
         ),
         actions: [
           TextButton(
@@ -113,7 +116,7 @@ class _DialogsScreenState extends State<DialogsScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('Start'),
+            child: const Text('Start Chat'),
           ),
         ],
       ),
@@ -155,31 +158,68 @@ class _DialogsScreenState extends State<DialogsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('${widget.currentUsername} — Dialogs'),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _newDialog,
-        child: const Icon(Icons.chat_bubble_outline),
+        title: const Text('Chats'),
+        centerTitle: false,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.edit_square),
+            tooltip: 'New Chat',
+            onPressed: _newDialog,
+          ),
+        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _dialogs.isEmpty
-              ? const Center(child: Text('No dialogs yet.\nTap + to start a new one.'))
+              ? Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.chat_bubble_outline,
+                        size: 64,
+                        color: Theme.of(context).colorScheme.outline,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'No chats yet',
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      FilledButton.icon(
+                        onPressed: _newDialog,
+                        icon: const Icon(Icons.add),
+                        label: const Text('Start a Chat'),
+                      ),
+                    ],
+                  ),
+                )
               : RefreshIndicator(
                   onRefresh: _load,
-                  child: ListView.separated(
+                  child: ListView.builder(
                     itemCount: _dialogs.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (context, index) {
                       final d = _dialogs[index];
                       final title = _dialogTitle(d);
                       return ListTile(
-                        leading: CircleAvatar(child: Text(title[0].toUpperCase())),
-                        title: Text(title),
+                        leading: CircleAvatar(
+                          backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                          child: Text(
+                            title[0].toUpperCase(),
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.onPrimaryContainer,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w500)),
                         subtitle: Text(
                           _lastMessagePreview(d),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                         ),
                         onTap: () => _openChat(d['id'] as int, title),
                       );
