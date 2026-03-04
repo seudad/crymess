@@ -41,13 +41,6 @@ func main() {
 
 	router := gin.New()
 	router.Use(gin.Logger(), gin.Recovery())
-	router.Use(httptransport.CORSMiddleware([]string{
-		"https://crymess.ru",
-		"https://www.crymess.ru",
-		"http://localhost:8080",
-		"http://localhost:3000",
-		"http://localhost:5000",
-	}))
 	router.MaxMultipartMemory = 50 << 20
 
 	router.GET("/health", func(c *gin.Context) {
