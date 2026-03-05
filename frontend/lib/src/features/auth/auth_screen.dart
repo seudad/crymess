@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
 import '../../core/auth_storage.dart';
+import '../../l10n/app_localizations.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({
@@ -122,6 +123,7 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
     final size = MediaQuery.of(context).size;
     final isWide = size.width > 600;
 
@@ -167,9 +169,9 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
                     const SizedBox(height: 48),
                     TextField(
                       controller: _usernameCtrl,
-                      decoration: const InputDecoration(
-                        hintText: 'Username',
-                        prefixIcon: Icon(Icons.person_outline),
+                      decoration: InputDecoration(
+                        hintText: l10n.username,
+                        prefixIcon: const Icon(Icons.person_outline),
                       ),
                       textInputAction: TextInputAction.next,
                       autocorrect: false,
@@ -179,7 +181,7 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
                     TextField(
                       controller: _passwordCtrl,
                       decoration: InputDecoration(
-                        hintText: 'Password',
+                        hintText: l10n.password,
                         prefixIcon: const Icon(Icons.lock_outline),
                         suffixIcon: IconButton(
                           icon: Icon(
@@ -235,7 +237,7 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
                                 ),
                               )
                             : Text(
-                                _isLogin ? 'Sign In' : 'Create Account',
+                                _isLogin ? l10n.loginButton : l10n.registerButton,
                                 style: const TextStyle(fontSize: 16),
                               ),
                       ),
@@ -245,8 +247,8 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
                       onPressed: _loading ? null : _toggleMode,
                       child: Text(
                         _isLogin
-                            ? "Don't have an account? Sign Up"
-                            : 'Already have an account? Sign In',
+                            ? '${l10n.noAccount} ${l10n.registerButton}'
+                            : '${l10n.haveAccount} ${l10n.loginButton}',
                       ),
                     ),
                   ],

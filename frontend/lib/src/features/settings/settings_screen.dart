@@ -8,6 +8,7 @@ import 'package:http_parser/http_parser.dart';
 import '../../core/api_client.dart';
 import '../../core/auth_storage.dart';
 import '../../widgets/user_avatar.dart';
+import '../../l10n/app_localizations.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -160,15 +161,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _confirmLogout() {
+    final l10n = AppLocalizations.of(context);
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Log Out'),
-        content: const Text('Are you sure you want to log out?'),
+        title: Text(l10n.logout),
+        content: Text(l10n.logoutConfirm),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () {
@@ -178,7 +180,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(context).colorScheme.error,
             ),
-            child: const Text('Log Out'),
+            child: Text(l10n.logout),
           ),
         ],
       ),
@@ -188,10 +190,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Settings'),
+        title: Text(l10n.settings),
         centerTitle: false,
       ),
       body: _loading
@@ -332,7 +335,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _SettingsTile(
                       icon: Icons.logout,
                       iconColor: Colors.red,
-                      title: 'Log Out',
+                      title: l10n.logout,
                       titleColor: Colors.red,
                       onTap: _confirmLogout,
                     ),

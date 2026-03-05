@@ -11,15 +11,28 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+type OnlineCallback func(userID int64, online bool)
+
 type Hub struct {
-	mu    sync.RWMutex
-	conns map[uint64]map[*websocket.Conn]struct{}
+	mu             sync.RWMutex
+	conns          map[uint64]map[*websocket.Conn]struct{}
+	onlineCallback OnlineCallback
 }
 
 func NewHub() *Hub {
 	return &Hub{
 		conns: make(map[uint64]map[*websocket.Conn]struct{}),
 	}
+}
+
+func (h *Hub) SetOnlineCallback(cb OnlineCallback) {
+	h.onlineCallback = cb
+}
+
+func (h *Hub) IsOnline(userID uint64) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return len(h.conns[userID]) > 0
 }
 
 var upgrader = websocket.Upgrader{
@@ -70,6 +83,38 @@ func NewTypingEvent(dialogID, userID int64, username string) []byte {
 		Username: username,
 	})
 	evt, _ := json.Marshal(WSEvent{Type: "typing", Data: data})
+	return evt
+}
+
+type OnlineStatusData struct {
+	UserID   int64 `json:"user_id"`
+	IsOnline bool  `json:"is_online"`
+}
+
+func NewOnlineStatusEvent(userID int64, online bool) []byte {
+	data, _ := json.Marshal(OnlineStatusData{
+		UserID:   userID,
+		IsOnline: online,
+	})
+	evt, _ := json.Marshal(WSEvent{Type: "user_online", Data: data})
+	return evt
+}
+
+type MessageStatusData struct {
+	MessageIDs []int64 `json:"message_ids"`
+	DialogID   int64   `json:"dialog_id"`
+	Status     string  `json:"status"` // "delivered" or "read"
+	UserID     int64   `json:"user_id"`
+}
+
+func NewMessageStatusEvent(messageIDs []int64, dialogID int64, status string, userID int64) []byte {
+	data, _ := json.Marshal(MessageStatusData{
+		MessageIDs: messageIDs,
+		DialogID:   dialogID,
+		Status:     status,
+		UserID:     userID,
+	})
+	evt, _ := json.Marshal(WSEvent{Type: "message_status", Data: data})
 	return evt
 }
 
@@ -211,20 +256,31 @@ func (h *Hub) BroadcastNewMessage(userIDs []uint64, payload []byte) {
 
 func (h *Hub) addConn(userID uint64, conn *websocket.Conn) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	wasOffline := len(h.conns[userID]) == 0
 	if h.conns[userID] == nil {
 		h.conns[userID] = make(map[*websocket.Conn]struct{})
 	}
 	h.conns[userID][conn] = struct{}{}
+	h.mu.Unlock()
+
+	if wasOffline && h.onlineCallback != nil {
+		h.onlineCallback(int64(userID), true)
+	}
 }
 
 func (h *Hub) removeConn(userID uint64, conn *websocket.Conn) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	nowOffline := false
 	if conns := h.conns[userID]; conns != nil {
 		delete(conns, conn)
 		if len(conns) == 0 {
 			delete(h.conns, userID)
+			nowOffline = true
 		}
+	}
+	h.mu.Unlock()
+
+	if nowOffline && h.onlineCallback != nil {
+		h.onlineCallback(int64(userID), false)
 	}
 }

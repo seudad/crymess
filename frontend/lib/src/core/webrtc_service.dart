@@ -1,7 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import 'ws_client.dart';
 import 'notification_service.dart';
@@ -204,19 +207,48 @@ class WebRTCService {
     if (_localStream != null) {
       final audioTracks = _localStream!.getAudioTracks();
       for (final track in audioTracks) {
-        track.enableSpeakerphone(_speakerOn);
+        try {
+          track.enableSpeakerphone(_speakerOn);
+        } catch (_) {
+          // enableSpeakerphone is not supported on desktop (macOS/Windows/Linux)
+        }
       }
     }
   }
 
   Future<void> _initLocalStream({required bool video}) async {
+    final isDesktop = !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.macOS ||
+            defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.linux);
+
+    if (!kIsWeb && !isDesktop) {
+      try {
+        final mic = await Permission.microphone.request();
+        if (!mic.isGranted) {
+          throw Exception('Microphone permission denied');
+        }
+        if (video) {
+          final cam = await Permission.camera.request();
+          if (!cam.isGranted) {
+            throw Exception('Camera permission denied');
+          }
+        }
+      } on UnimplementedError catch (_) {
+        // permission_handler may not support this platform; system will prompt on getUserMedia
+      } on MissingPluginException catch (_) {
+        // permission_handler not implemented on this platform; system will prompt on getUserMedia
+      }
+    }
+
+    // Use simpler constraints for macOS/desktop compatibility
     final constraints = <String, dynamic>{
-      'audio': {
+      'audio': isDesktop ? true : {
         'echoCancellation': true,
         'noiseSuppression': true,
         'autoGainControl': true,
       },
-      'video': video ? {'facingMode': 'user'} : false,
+      'video': video ? (isDesktop ? true : {'facingMode': 'user'}) : false,
     };
 
     _localStream = await navigator.mediaDevices.getUserMedia(constraints);
@@ -384,6 +416,10 @@ class WebRTCService {
   }
 
   void _stopRingtone() {
-    _audioPlayer.stop();
+    try {
+      _audioPlayer.stop();
+    } catch (_) {
+      // AudioPlayer may not be ready on desktop
+    }
   }
 }

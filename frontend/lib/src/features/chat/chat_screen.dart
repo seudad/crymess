@@ -11,6 +11,8 @@ import '../../core/api_client.dart';
 import '../../core/ws_client.dart';
 import '../../core/webrtc_service.dart';
 import '../../widgets/user_avatar.dart';
+import '../../widgets/message_status_icon.dart';
+import '../../widgets/online_indicator.dart';
 import '../../theme/app_theme.dart';
 import '../calls/call_screen.dart';
 
@@ -48,12 +50,47 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _loading = true;
   bool _sending = false;
   final _picker = ImagePicker();
+  bool _peerOnline = false;
+  DateTime? _peerLastSeen;
 
   @override
   void initState() {
     super.initState();
     _loadMessages();
+    _loadPeerOnlineStatus();
     widget.ws.addHandler(_onWS);
+  }
+
+  Future<void> _loadPeerOnlineStatus() async {
+    try {
+      final res = await widget.api.get('/api/v1/users/${widget.peerID}/online', auth: true);
+      if (mounted) {
+        setState(() {
+          _peerOnline = res['is_online'] as bool? ?? false;
+          final lastSeen = res['last_seen_at'];
+          if (lastSeen != null) {
+            _peerLastSeen = DateTime.tryParse(lastSeen as String);
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _markMessagesRead() async {
+    if (_messages.isEmpty) return;
+    final lastMsg = _messages.first;
+    final lastMsgId = lastMsg['id'] as int?;
+    if (lastMsgId == null) return;
+    final senderId = lastMsg['sender_id'] as int?;
+    if (senderId == widget.currentUserID) return;
+    
+    try {
+      await widget.api.post(
+        '/api/v1/dialogs/${widget.dialogID}/messages/read',
+        {'up_to_message_id': lastMsgId},
+        auth: true,
+      );
+    } catch (_) {}
   }
 
   @override
@@ -70,6 +107,33 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() {
         _messages.insert(0, data);
       });
+      _markMessagesRead();
+    } else if (type == 'message_status' && data['dialog_id'] == widget.dialogID) {
+      final messageIds = (data['message_ids'] as List?)?.cast<int>() ?? [];
+      final status = data['status'] as String?;
+      if (messageIds.isNotEmpty && status != null) {
+        setState(() {
+          for (final msg in _messages) {
+            if (messageIds.contains(msg['id'])) {
+              if (status == 'delivered') {
+                msg['delivered_at'] = DateTime.now().toIso8601String();
+              } else if (status == 'read') {
+                msg['read_at'] = DateTime.now().toIso8601String();
+              }
+            }
+          }
+        });
+      }
+    } else if (type == 'user_online') {
+      final userId = data['user_id'] as int?;
+      if (userId == widget.peerID) {
+        setState(() {
+          _peerOnline = data['is_online'] as bool? ?? false;
+          if (!_peerOnline) {
+            _peerLastSeen = DateTime.now();
+          }
+        });
+      }
     }
   }
 
@@ -80,7 +144,10 @@ class _ChatScreenState extends State<ChatScreen> {
         auth: true,
       );
       final items = (res['items'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-      if (mounted) setState(() { _messages = items; _loading = false; });
+      if (mounted) {
+        setState(() { _messages = items; _loading = false; });
+        _markMessagesRead();
+      }
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
@@ -353,22 +420,10 @@ class _ChatScreenState extends State<ChatScreen> {
                       widget.peerName,
                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                     ),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.lock,
-                          size: 12,
-                          color: theme.colorScheme.primary,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'E2E Encrypted',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: theme.colorScheme.primary,
-                          ),
-                        ),
-                      ],
+                    OnlineIndicator(
+                      isOnline: _peerOnline,
+                      lastSeenAt: _peerLastSeen,
+                      showText: true,
                     ),
                   ],
                 ),
@@ -684,8 +739,16 @@ class _MessageBubble extends StatelessWidget {
     );
   }
 
+  MessageStatus _getMessageStatus() {
+    if (message['read_at'] != null) return MessageStatus.read;
+    if (message['delivered_at'] != null) return MessageStatus.delivered;
+    if (message['sent_at'] != null) return MessageStatus.sent;
+    return MessageStatus.sending;
+  }
+
   Widget _buildTextMessage(BuildContext context, String time, Color textColor) {
     final text = message['ciphertext'] as String? ?? '';
+    final status = _getMessageStatus();
     
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -702,7 +765,7 @@ class _MessageBubble extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           Text(
             time,
             style: TextStyle(
@@ -710,6 +773,16 @@ class _MessageBubble extends StatelessWidget {
               color: textColor.withAlpha(153),
             ),
           ),
+          if (isMine) ...[
+            const SizedBox(width: 3),
+            MessageStatusIcon(
+              status: status,
+              size: 14,
+              color: status == MessageStatus.read 
+                  ? Colors.blue 
+                  : textColor.withAlpha(153),
+            ),
+          ],
         ],
       ),
     );

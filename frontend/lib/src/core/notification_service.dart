@@ -6,12 +6,19 @@ class NotificationService {
   factory NotificationService() => _instance;
   NotificationService._internal();
 
-  final FlutterLocalNotificationsPlugin _notifications = FlutterLocalNotificationsPlugin();
+  FlutterLocalNotificationsPlugin? _notifications;
   bool _initialized = false;
 
-  Future<void> init() async {
-    if (_initialized || kIsWeb) return;
+  static bool get _skipPlatform =>
+      kIsWeb ||
+      defaultTargetPlatform == TargetPlatform.macOS ||
+      defaultTargetPlatform == TargetPlatform.windows ||
+      defaultTargetPlatform == TargetPlatform.linux;
 
+  Future<void> init() async {
+    if (_initialized || _skipPlatform) return;
+
+    _notifications = FlutterLocalNotificationsPlugin();
     const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
     const iosSettings = DarwinInitializationSettings(
       requestAlertPermission: true,
@@ -24,7 +31,7 @@ class NotificationService {
       iOS: iosSettings,
     );
 
-    await _notifications.initialize(
+    await _notifications!.initialize(
       settings,
       onDidReceiveNotificationResponse: _onNotificationTap,
     );
@@ -42,7 +49,7 @@ class NotificationService {
     required String message,
     String? avatarUrl,
   }) async {
-    if (kIsWeb) return;
+    if (_skipPlatform) return;
 
     const androidDetails = AndroidNotificationDetails(
       'messages',
@@ -65,7 +72,7 @@ class NotificationService {
       iOS: iosDetails,
     );
 
-    await _notifications.show(
+    await _notifications?.show(
       id,
       senderName,
       message,
@@ -78,7 +85,7 @@ class NotificationService {
     required String callerName,
     required bool isVideo,
   }) async {
-    if (kIsWeb) return;
+    if (_skipPlatform) return;
 
     final androidDetails = AndroidNotificationDetails(
       'calls',
@@ -107,7 +114,7 @@ class NotificationService {
       iOS: iosDetails,
     );
 
-    await _notifications.show(
+    await _notifications?.show(
       id,
       isVideo ? 'Incoming Video Call' : 'Incoming Voice Call',
       callerName,
@@ -116,12 +123,12 @@ class NotificationService {
   }
 
   Future<void> cancelNotification(int id) async {
-    if (kIsWeb) return;
-    await _notifications.cancel(id);
+    if (_skipPlatform) return;
+    await _notifications?.cancel(id);
   }
 
   Future<void> cancelAllNotifications() async {
-    if (kIsWeb) return;
-    await _notifications.cancelAll();
+    if (_skipPlatform) return;
+    await _notifications?.cancelAll();
   }
 }
