@@ -25,6 +25,7 @@ type Handlers struct {
 	Dialogs    *domain.DialogRepository
 	Messages   *domain.MessageRepository
 	Files      *domain.FileRepository
+	Calls      *domain.CallRepository
 	Hub        *ws.Hub
 	UploadPath string
 }
@@ -470,12 +471,17 @@ func (h *Handlers) broadcastMessage(dialogID int64, msg *domain.Message, senderI
 // --- JSON helpers ---
 
 func userJSON(u *domain.User) gin.H {
-	return gin.H{
+	result := gin.H{
 		"id":           u.ID,
 		"username":     u.Username,
 		"display_name": u.DisplayName,
 		"avatar_url":   u.AvatarURL,
+		"is_online":    u.IsOnline,
 	}
+	if u.LastSeenAt != nil {
+		result["last_seen_at"] = u.LastSeenAt
+	}
+	return result
 }
 
 func dialogJSON(d *domain.DialogWithMeta) gin.H {
@@ -515,6 +521,12 @@ func messageJSON(m *domain.Message) gin.H {
 	if m.FileID != nil {
 		result["file_id"] = *m.FileID
 	}
+	if m.DeliveredAt != nil {
+		result["delivered_at"] = m.DeliveredAt
+	}
+	if m.ReadAt != nil {
+		result["read_at"] = m.ReadAt
+	}
 	return result
 }
 
@@ -548,4 +560,172 @@ func randomString(n int) string {
 	b := make([]byte, n)
 	rand.Read(b)
 	return hex.EncodeToString(b)[:n]
+}
+
+// --- Message Status ---
+
+type markReadInput struct {
+	UpToMessageID int64 `json:"up_to_message_id" binding:"required"`
+}
+
+func (h *Handlers) MarkMessagesRead(c *gin.Context) {
+	uid := c.GetInt64("user_id")
+	dialogID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_id"})
+		return
+	}
+
+	ok, _ := h.Dialogs.IsParticipant(c.Request.Context(), dialogID, uid)
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{"error": "not_participant"})
+		return
+	}
+
+	var in markReadInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_payload"})
+		return
+	}
+
+	readIDs, err := h.Messages.MarkRead(c.Request.Context(), dialogID, uid, in.UpToMessageID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "mark_read_failed"})
+		return
+	}
+
+	if len(readIDs) > 0 {
+		go h.broadcastMessageStatus(dialogID, readIDs, "read", uid)
+	}
+
+	c.JSON(http.StatusOK, gin.H{"marked_count": len(readIDs)})
+}
+
+func (h *Handlers) MarkMessagesDelivered(c *gin.Context) {
+	uid := c.GetInt64("user_id")
+	dialogID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_id"})
+		return
+	}
+
+	ok, _ := h.Dialogs.IsParticipant(c.Request.Context(), dialogID, uid)
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{"error": "not_participant"})
+		return
+	}
+
+	deliveredIDs, err := h.Messages.MarkDelivered(c.Request.Context(), dialogID, uid)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "mark_delivered_failed"})
+		return
+	}
+
+	if len(deliveredIDs) > 0 {
+		go h.broadcastMessageStatus(dialogID, deliveredIDs, "delivered", uid)
+	}
+
+	c.JSON(http.StatusOK, gin.H{"marked_count": len(deliveredIDs)})
+}
+
+func (h *Handlers) broadcastMessageStatus(dialogID int64, messageIDs []int64, status string, byUserID int64) {
+	participantIDs, err := h.Dialogs.GetParticipantIDs(context.Background(), dialogID)
+	if err != nil {
+		return
+	}
+	uids := make([]uint64, 0, len(participantIDs))
+	for _, id := range participantIDs {
+		uids = append(uids, uint64(id))
+	}
+	payload := ws.NewMessageStatusEvent(messageIDs, dialogID, status, byUserID)
+	h.Hub.BroadcastNewMessage(uids, payload)
+}
+
+// --- Call History ---
+
+func (h *Handlers) ListCallHistory(c *gin.Context) {
+	uid := c.GetInt64("user_id")
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+
+	calls, err := h.Calls.ListByUser(c.Request.Context(), uid, limit)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "list_failed"})
+		return
+	}
+
+	items := make([]gin.H, 0, len(calls))
+	for _, call := range calls {
+		items = append(items, callJSON(&call))
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items})
+}
+
+func (h *Handlers) ListDialogCalls(c *gin.Context) {
+	uid := c.GetInt64("user_id")
+	dialogID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_id"})
+		return
+	}
+
+	ok, _ := h.Dialogs.IsParticipant(c.Request.Context(), dialogID, uid)
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{"error": "not_participant"})
+		return
+	}
+
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	calls, err := h.Calls.ListByDialog(c.Request.Context(), dialogID, limit)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "list_failed"})
+		return
+	}
+
+	items := make([]gin.H, 0, len(calls))
+	for _, call := range calls {
+		items = append(items, callJSON(&call))
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items})
+}
+
+func callJSON(c *domain.CallHistory) gin.H {
+	result := gin.H{
+		"id":           c.ID,
+		"dialog_id":    c.DialogID,
+		"caller_id":    c.CallerID,
+		"callee_id":    c.CalleeID,
+		"call_type":    c.CallType,
+		"status":       c.Status,
+		"started_at":   c.StartedAt,
+		"duration_sec": c.DurationSec,
+	}
+	if c.EndedAt != nil {
+		result["ended_at"] = c.EndedAt
+	}
+	return result
+}
+
+// --- Online Status ---
+
+func (h *Handlers) GetUserOnlineStatus(c *gin.Context) {
+	userID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_id"})
+		return
+	}
+
+	u, err := h.Users.GetByID(c.Request.Context(), userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "user_not_found"})
+		return
+	}
+
+	result := gin.H{
+		"user_id":   u.ID,
+		"is_online": u.IsOnline,
+	}
+	if u.LastSeenAt != nil {
+		result["last_seen_at"] = u.LastSeenAt
+	}
+	c.JSON(http.StatusOK, result)
 }

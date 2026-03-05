@@ -31,6 +31,13 @@ func RegisterRoutes(r *gin.Engine, h *Handlers, authSvc *auth.Service, hub *ws.H
 	users.Use(authSvc.Middleware())
 	{
 		users.GET("/search", h.SearchUsers)
+		users.GET("/:id/online", h.GetUserOnlineStatus)
+	}
+
+	calls := api.Group("/calls")
+	calls.Use(authSvc.Middleware())
+	{
+		calls.GET("", h.ListCallHistory)
 	}
 
 	dialogs := api.Group("/dialogs")
@@ -41,6 +48,9 @@ func RegisterRoutes(r *gin.Engine, h *Handlers, authSvc *auth.Service, hub *ws.H
 		dialogs.GET("/:id", h.GetDialog)
 		dialogs.GET("/:id/messages", h.ListMessages)
 		dialogs.POST("/:id/messages", h.SendMessage)
+		dialogs.POST("/:id/messages/read", h.MarkMessagesRead)
+		dialogs.POST("/:id/messages/delivered", h.MarkMessagesDelivered)
+		dialogs.GET("/:id/calls", h.ListDialogCalls)
 	}
 
 	files := api.Group("/files")

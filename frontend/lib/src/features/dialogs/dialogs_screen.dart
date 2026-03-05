@@ -5,6 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/ws_client.dart';
 import '../../core/webrtc_service.dart';
 import '../../widgets/user_avatar.dart';
+import '../../l10n/app_localizations.dart';
 import '../chat/chat_screen.dart';
 
 class DialogsScreen extends StatefulWidget {
@@ -227,11 +228,12 @@ class _DialogsScreenState extends State<DialogsScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
     final filtered = _filteredDialogs;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Chats'),
+        title: Text(l10n.chats),
         centerTitle: false,
         actions: [
           IconButton(
@@ -254,7 +256,7 @@ class _DialogsScreenState extends State<DialogsScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.edit_square),
-            tooltip: 'New Chat',
+            tooltip: l10n.newChat,
             onPressed: _newDialog,
           ),
         ],
@@ -273,14 +275,14 @@ class _DialogsScreenState extends State<DialogsScreen> {
                       ),
                       const SizedBox(height: 24),
                       Text(
-                        'No chats yet',
+                        l10n.noChats,
                         style: theme.textTheme.titleLarge?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Start a new conversation',
+                        l10n.startChat,
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: theme.colorScheme.outline,
                         ),

@@ -8,6 +8,7 @@ import '../../core/ws_client.dart';
 import '../../core/webrtc_service.dart';
 import '../../core/notification_service.dart';
 import '../../widgets/user_avatar.dart';
+import '../../l10n/app_localizations.dart';
 import '../dialogs/dialogs_screen.dart';
 import '../calls/calls_screen.dart';
 import '../calls/call_screen.dart';
@@ -162,6 +163,7 @@ class _HomeScreenState extends State<HomeScreen> {
       CallsScreen(
         api: widget.api,
         webrtc: _webrtc,
+        currentUserID: widget.currentUserID,
       ),
       SettingsScreen(
         api: widget.api,
@@ -274,6 +276,7 @@ class _MobileLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return Scaffold(
       body: child,
       bottomNavigationBar: NavigationBar(
@@ -281,21 +284,21 @@ class _MobileLayout extends StatelessWidget {
         onDestinationSelected: onDestinationSelected,
         elevation: 0,
         height: 65,
-        destinations: const [
+        destinations: [
           NavigationDestination(
-            icon: Icon(Icons.chat_bubble_outline),
-            selectedIcon: Icon(Icons.chat_bubble),
-            label: 'Chats',
+            icon: const Icon(Icons.chat_bubble_outline),
+            selectedIcon: const Icon(Icons.chat_bubble),
+            label: l10n.chats,
           ),
           NavigationDestination(
-            icon: Icon(Icons.call_outlined),
-            selectedIcon: Icon(Icons.call),
-            label: 'Calls',
+            icon: const Icon(Icons.call_outlined),
+            selectedIcon: const Icon(Icons.call),
+            label: l10n.calls,
           ),
           NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings),
-            label: 'Settings',
+            icon: const Icon(Icons.settings_outlined),
+            selectedIcon: const Icon(Icons.settings),
+            label: l10n.settings,
           ),
         ],
       ),
@@ -318,6 +321,7 @@ class _DesktopLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return Scaffold(
       body: Row(
         children: [
@@ -344,13 +348,13 @@ class _DesktopLayout extends StatelessWidget {
                       if (value == 'logout') onLogout();
                     },
                     itemBuilder: (context) => [
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'logout',
                         child: Row(
                           children: [
-                            Icon(Icons.logout, size: 20),
-                            SizedBox(width: 12),
-                            Text('Logout'),
+                            const Icon(Icons.logout, size: 20),
+                            const SizedBox(width: 12),
+                            Text(l10n.logout),
                           ],
                         ),
                       ),
@@ -359,21 +363,21 @@ class _DesktopLayout extends StatelessWidget {
                 ),
               ),
             ),
-            destinations: const [
+            destinations: [
               NavigationRailDestination(
-                icon: Icon(Icons.chat_bubble_outline),
-                selectedIcon: Icon(Icons.chat_bubble),
-                label: Text('Chats'),
+                icon: const Icon(Icons.chat_bubble_outline),
+                selectedIcon: const Icon(Icons.chat_bubble),
+                label: Text(l10n.chats),
               ),
               NavigationRailDestination(
-                icon: Icon(Icons.call_outlined),
-                selectedIcon: Icon(Icons.call),
-                label: Text('Calls'),
+                icon: const Icon(Icons.call_outlined),
+                selectedIcon: const Icon(Icons.call),
+                label: Text(l10n.calls),
               ),
               NavigationRailDestination(
-                icon: Icon(Icons.settings_outlined),
-                selectedIcon: Icon(Icons.settings),
-                label: Text('Settings'),
+                icon: const Icon(Icons.settings_outlined),
+                selectedIcon: const Icon(Icons.settings),
+                label: Text(l10n.settings),
               ),
             ],
           ),

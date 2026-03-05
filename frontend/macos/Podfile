@@ -39,4 +39,13 @@ post_install do |installer|
   installer.pods_project.targets.each do |target|
     flutter_additional_macos_build_settings(target)
   end
+
+  # Remove flutter_local_notifications from macOS - causes fatal crash (nil unwrap at line 538)
+  registrant_path = File.join(File.dirname(__FILE__), 'Flutter', 'GeneratedPluginRegistrant.swift')
+  if File.exist?(registrant_path)
+    content = File.read(registrant_path)
+    content = content.gsub(/import flutter_local_notifications\n/, '')
+    content = content.gsub(/  FlutterLocalNotificationsPlugin\.register\(with: registry\.registrar\(forPlugin: "FlutterLocalNotificationsPlugin"\)\)\n/, '')
+    File.write(registrant_path, content)
+  end
 end

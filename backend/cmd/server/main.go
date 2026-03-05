@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"os"
@@ -27,9 +28,15 @@ func main() {
 	dialogRepo := domain.NewDialogRepository(pg)
 	msgRepo := domain.NewMessageRepository(pg)
 	fileRepo := domain.NewFileRepository(pg)
+	callRepo := domain.NewCallRepository(pg)
 
 	authSvc := auth.NewService(rdb, userRepo)
 	hub := ws.NewHub()
+
+	hub.SetOnlineCallback(func(userID int64, online bool) {
+		ctx := context.Background()
+		_ = userRepo.SetOnline(ctx, userID, online)
+	})
 
 	uploadPath := os.Getenv("UPLOAD_PATH")
 	if uploadPath == "" {
@@ -56,6 +63,7 @@ func main() {
 		Dialogs:    dialogRepo,
 		Messages:   msgRepo,
 		Files:      fileRepo,
+		Calls:      callRepo,
 		Hub:        hub,
 		UploadPath: uploadPath,
 	}

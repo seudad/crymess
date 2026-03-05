@@ -80,3 +80,55 @@ func (r *MessageRepository) ListByDialog(ctx context.Context, dialogID int64, be
 	}
 	return msgs, nil
 }
+
+func (r *MessageRepository) MarkDelivered(ctx context.Context, dialogID, userID int64) ([]int64, error) {
+	rows, err := r.db.Query(ctx,
+		`UPDATE messages 
+		 SET delivered_at = NOW() 
+		 WHERE dialog_id = $1 AND sender_id != $2 AND delivered_at IS NULL
+		 RETURNING id`,
+		dialogID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+func (r *MessageRepository) MarkRead(ctx context.Context, dialogID, userID int64, upToMessageID int64) ([]int64, error) {
+	rows, err := r.db.Query(ctx,
+		`UPDATE messages 
+		 SET read_at = NOW() 
+		 WHERE dialog_id = $1 AND sender_id != $2 AND id <= $3 AND read_at IS NULL
+		 RETURNING id`,
+		dialogID, userID, upToMessageID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+func (r *MessageRepository) GetUnreadCount(ctx context.Context, dialogID, userID int64) (int, error) {
+	var count int
+	err := r.db.QueryRow(ctx,
+		`SELECT COUNT(*) FROM messages WHERE dialog_id = $1 AND sender_id != $2 AND read_at IS NULL`,
+		dialogID, userID).Scan(&count)
+	return count, err
+}
